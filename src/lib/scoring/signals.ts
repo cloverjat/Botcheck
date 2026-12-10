@@ -164,18 +164,20 @@ export function feedTrafficSignal(i: ScoringInput): SignalResult {
   return result(id, risk, `${v}% of views came from the main feed${risk > 0.5 ? " — real short-form views mostly come from the feed, not direct links." : risk > 0 ? " — lower than usual." : "."}`);
 }
 
-// 10. Comment quality (LLM classification arrives in phase 2)
+// 10. Comment quality (labelled by Claude, see src/lib/commentQuality.ts)
 export function commentQualitySignal(i: ScoringInput): SignalResult {
   const id = "commentQuality";
+  const d = i.commentQualityDetail;
+  const counts = d && d.sample > 0 ? ` (${d.real} of ${d.sample} read look real, ${d.generic} generic, ${d.suspicious} spam or bot-like)` : "";
   switch (i.commentQuality) {
     case "mostly_real":
-      return result(id, 0, "Comments are mostly specific and from real-looking accounts.");
+      return result(id, 0, `Comments are mostly specific and from real-looking accounts${counts}.`);
     case "mixed":
-      return result(id, 0.4, "Comments are a mix of real ones and generic or emoji-only ones.");
+      return result(id, 0.4, `Comments are a mix of real ones and generic or emoji-only ones${counts}.`);
     case "mostly_generic":
-      return result(id, 1, "Comments are mostly generic, emoji-only or from blank profiles.");
+      return result(id, 1, `Comments are mostly generic, emoji-only or bot-like${counts}.`);
     default:
-      return noData(id, "Comment reading isn't switched on yet.");
+      return noData(id, "Not enough comments to read yet.");
   }
 }
 

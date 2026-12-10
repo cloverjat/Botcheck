@@ -93,7 +93,25 @@ export const TRACKING = {
   /** Don't re-fetch the same link more often than this. */
   cacheMinutes: 30,
   /** Max posts refreshed per cron run (keeps the function inside its time limit). */
-  cronBatchSize: 25,
+  cronBatchSize: 40,
+  /** Posts refreshed in parallel per cron run. */
+  cronConcurrency: 4,
+  /** Stop starting new refreshes after this long (the route's maxDuration is 300s). */
+  cronBudgetSeconds: 200,
+} as const;
+
+export const COMMENT_QUALITY = {
+  /** Claude model used to label comments. */
+  model: "claude-opus-5-5",
+  maxComments: 100,
+  /** Below this many comments the signal has no data. */
+  minComments: 5,
+  /** Share of comments labelled "real". */
+  mostlyRealAtOrAbove: 0.6,
+  mostlyGenericAtOrBelow: 0.3,
+  /** Re-read comments when the count has grown this much and the last read is this old. */
+  recheckGrowthFactor: 1.5,
+  recheckAfterHours: 24,
 } as const;
 
 export const RATE_LIMIT = { checksPerWindow: 10, windowSeconds: 3600 } as const;

@@ -5,7 +5,8 @@ import { CopyReport } from "@/components/CopyReport";
 import { ScoreRing } from "@/components/ScoreRing";
 import { ViewsChart } from "@/components/ViewsChart";
 import { getCheck } from "@/lib/checks";
-import { BANDS, DISCLAIMER, PLATFORM_LABELS } from "@/lib/config";
+import { isConfigured as llmConfigured } from "@/lib/commentQuality";
+import { BANDS, COMMENT_QUALITY, DISCLAIMER, PLATFORM_LABELS } from "@/lib/config";
 import { fmtNum } from "@/lib/format";
 import { buildReport } from "@/lib/report";
 
@@ -44,6 +45,8 @@ export default async function CheckPage({ params }: Params) {
   const signals = score?.signals ?? [];
   const withData = signals.filter((s) => s.risk != null);
   const withoutData = signals.filter((s) => s.risk == null);
+  const readingComments =
+    post.status === "ok" && !post.comment_quality_at && llmConfigured() && (latest?.comments ?? 0) >= COMMENT_QUALITY.minComments;
 
   const report = buildReport({
     platform: post.platform,
@@ -104,6 +107,11 @@ export default async function CheckPage({ params }: Params) {
 
       <section className="card">
         <h2>Signals</h2>
+        {readingComments && (
+          <p className="note" style={{ marginTop: 0 }}>
+            Reading the comments now. Refresh in a minute to add the comment-quality signal.
+          </p>
+        )}
         <ul className="signals">
           {withData.map((s) => {
             const pct = Math.round((s.risk ?? 0) * 100);

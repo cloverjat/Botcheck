@@ -1,4 +1,4 @@
-import { PlatformError, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
+import { PlatformError, type CommentSample, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
 import type { CreatorBaseline } from "@/lib/scoring/types";
 
 const API = "https://www.googleapis.com/youtube/v3";
@@ -88,6 +88,31 @@ export function createYouTubeAdapter(opts: { apiKey?: string; fetchImpl?: Fetch 
         },
         baseline,
       };
+    },
+
+    async fetchComments(link: ParsedLink, max: number): Promise<CommentSample[]> {
+      try {
+        const data = await call("commentThreads", {
+          part: "snippet",
+          videoId: link.externalId,
+          maxResults: String(Math.min(100, max)),
+          order: "relevance",
+          textFormat: "plainText",
+        });
+        return (data.items ?? []).map((t: any) => {
+          const c = t.snippet?.topLevelComment?.snippet ?? {};
+          return {
+            text: String(c.textDisplay ?? c.textOriginal ?? ""),
+            author: c.authorDisplayName ?? null,
+            authorHasAvatar: null, // YouTube always returns an image URL, even for default avatars
+            likes: num(c.likeCount),
+          };
+        }).filter((c: CommentSample) => c.text.trim().length > 0);
+      } catch (e) {
+        // Comments turned off on the video come back as a 403; treat as "no comments to read".
+        if (e instanceof PlatformError && e.code === "provider") return [];
+        throw e;
+      }
     },
   };
 }

@@ -32,7 +32,7 @@ export function CheckForm() {
           type="url"
           inputMode="url"
           autoComplete="off"
-          placeholder="Paste a YouTube Shorts link"
+          placeholder="Paste a YouTube Shorts or TikTok link"
           aria-label="Video link"
           value={url}
           onChange={(e) => setUrl(e.target.value)}

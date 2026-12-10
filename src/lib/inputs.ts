@@ -18,6 +18,7 @@ export function buildScoringInput(post: PostRow, snapshots: SnapshotRow[], now =
     snapshots: snapshots.map((s) => ({ fetchedAt: s.fetched_at, views: s.views })),
     analytics: post.analytics,
     commentQuality: post.comment_quality,
+    commentQualityDetail: post.comment_quality_detail,
     now,
   };
 }

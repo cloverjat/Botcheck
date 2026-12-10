@@ -29,6 +29,9 @@ export interface PostRow {
   baseline: { avgViews: number; avgLikeRate: number; sampleSize: number } | null;
   analytics: { targetCountryPct?: number | null; avgPctViewed?: number | null; feedTrafficPct?: number | null } | null;
   comment_quality: "mostly_real" | "mixed" | "mostly_generic" | null;
+  comment_quality_detail: import("@/lib/scoring/types").CommentQualityDetail | null;
+  comment_quality_at: string | null;
+  comment_quality_comments: number | null;
   status: "ok" | "unavailable" | "error";
   last_error: string | null;
   is_public: boolean;
