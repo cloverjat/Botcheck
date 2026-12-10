@@ -93,7 +93,7 @@ export async function refreshPost(post: PostRow, trigger: "check" | "cron"): Pro
     );
     await rescore(post.id, trigger);
   } catch (e) {
-    const gone = e instanceof PlatformError && (e.code === "not_found" || e.code === "private");
+    const gone = e instanceof PlatformError && (e.code === "not_found" || e.code === "private" || e.code === "no_views");
     const transient = e instanceof PlatformError && (e.code === "quota" || e.code === "provider" || e.code === "not_configured");
     await db()
       .from("posts")
@@ -116,8 +116,9 @@ export async function refreshPost(post: PostRow, trigger: "check" | "cron"): Pro
 export async function runCheck(rawUrl: string, ip: string): Promise<{ id: string; cached: boolean }> {
   let link = parseLink(rawUrl);
   const now = new Date();
-  // Short links (vm.tiktok.com/…) are expanded first so they share a cache entry with the full link.
-  if (link.externalId.startsWith("short:")) {
+  // Short and share links (vm.tiktok.com/…, instagram.com/share/…) are expanded first
+  // so they share a cache entry with the full link.
+  if (link.externalId.startsWith("short:") || link.externalId.startsWith("share:")) {
     const a = getAdapter(link.platform);
     if (a.resolveLink) link = await a.resolveLink(link);
   }

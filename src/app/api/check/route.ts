@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     if (e instanceof LinkError) return NextResponse.json({ error: e.message }, { status: 400 });
     if (e instanceof RateLimitedError) return NextResponse.json({ error: e.message }, { status: 429 });
     if (e instanceof PlatformError) {
-      const status = e.code === "not_found" ? 404 : e.code === "private" ? 403 : e.code === "unsupported" ? 400 : 502;
+      const status = e.code === "not_found" ? 404 : e.code === "private" ? 403 : e.code === "unsupported" ? 400 : e.code === "no_views" ? 422 : 502;
       if (status === 502) console.error("platform error", e.code, e.message);
       return NextResponse.json({ error: FRIENDLY_ERRORS[e.code] }, { status });
     }

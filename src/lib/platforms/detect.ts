@@ -47,6 +47,11 @@ function parseTikTok(u: URL): ParsedLink {
 }
 
 function parseInstagram(u: URL): ParsedLink {
+  // instagram.com/share/reel/<token>/ and /share/p/<token>/ are opaque share tokens, not post codes.
+  const share = u.pathname.match(/^\/share\/(?:reel\/|p\/)?([A-Za-z0-9_-]+)/);
+  if (share) {
+    return { platform: "instagram", externalId: `share:${share[1]}`, canonicalUrl: `https://www.instagram.com${u.pathname.replace(/\/?$/, "/")}` };
+  }
   // /p/CODE, /reel/CODE, /reels/CODE, /tv/CODE, optionally under /username/
   const m = u.pathname.match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
   if (!m) throw new LinkError("That Instagram link doesn't point to a post or reel.");

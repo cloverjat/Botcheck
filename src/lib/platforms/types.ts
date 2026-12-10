@@ -50,7 +50,7 @@ export interface PlatformAdapter {
   fetchComments?(link: ParsedLink, max: number): Promise<CommentSample[]>;
 }
 
-export type PlatformErrorCode = "not_found" | "private" | "unsupported" | "not_configured" | "quota" | "provider";
+export type PlatformErrorCode = "not_found" | "private" | "no_views" | "unsupported" | "not_configured" | "quota" | "provider";
 
 export class PlatformError extends Error {
   constructor(public code: PlatformErrorCode, message: string) {
@@ -62,7 +62,8 @@ export class PlatformError extends Error {
 export const FRIENDLY_ERRORS: Record<PlatformErrorCode, string> = {
   not_found: "We couldn't find that post. It may have been deleted, or the link is wrong.",
   private: "That post is private or age-restricted, so its stats aren't public.",
-  unsupported: "That platform isn't supported yet. YouTube Shorts and TikTok work today; Instagram Reels and X are coming.",
+  no_views: "That post has no public view count (photos and carousels don't). Paste a Reel or video link instead.",
+  unsupported: "That platform isn't supported yet. YouTube Shorts, TikTok and Instagram Reels work today; X is coming.",
   not_configured: "This platform isn't set up on the server yet.",
   quota: "We've hit the data provider's limit for now. Please try again in a little while.",
   provider: "The data provider had a problem. Please try again in a minute.",

@@ -1,5 +1,6 @@
 import type { CreatorBaseline } from "@/lib/scoring/types";
 import { createApifyClient, type ApifyClient } from "./apify";
+import { itemError, num } from "./util";
 import { PlatformError, type CommentSample, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
 
 /**
@@ -15,14 +16,6 @@ const BASELINE_POSTS = 20;
 type Item = Record<string, any>;
 type Fetch = typeof fetch;
 
-const num = (...vals: unknown[]): number | null => {
-  for (const v of vals) {
-    if (v == null || v === "") continue;
-    const n = Number(v);
-    if (Number.isFinite(n)) return n;
-  }
-  return null;
-};
 
 const NO_DOWNLOADS = {
   shouldDownloadVideos: false,
@@ -47,11 +40,7 @@ function publishedAt(it: Item): string | null {
   return t ? new Date(t * 1000).toISOString() : null;
 }
 
-/** An item that is really an error report (private, deleted, region-blocked…). */
-function errorOf(it: Item): string | null {
-  const e = it.error ?? it.errorDescription ?? it.errorCode;
-  return e ? String(e) : null;
-}
+const errorOf = itemError;
 
 export function parseTikTokPost(items: Item[], link: ParsedLink): Omit<PostStats, "baseline"> {
   const it = items.find((i) => !errorOf(i) && views(i) != null) ?? null;

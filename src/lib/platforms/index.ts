@@ -1,4 +1,5 @@
 import type { Platform } from "@/lib/config";
+import { createInstagramAdapter } from "./instagram";
 import { createTikTokAdapter } from "./tiktok";
 import { createYouTubeAdapter } from "./youtube";
 import { PlatformError, type PlatformAdapter } from "./types";
@@ -13,7 +14,7 @@ export { parseLink, LinkError } from "./detect";
 const adapters: Partial<Record<Platform, PlatformAdapter>> = {
   youtube: createYouTubeAdapter(),
   tiktok: createTikTokAdapter(),
-  // instagram: Phase 3 (Apify)
+  instagram: createInstagramAdapter(),
   // x:         Phase 4
 };
 
