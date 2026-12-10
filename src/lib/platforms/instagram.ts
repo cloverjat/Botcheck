@@ -1,5 +1,5 @@
 import type { CreatorBaseline } from "@/lib/scoring/types";
-import { createApifyClient, type ApifyClient } from "./apify";
+import { createApifyClient, type ApifyClient, APIFY_BASELINE_TIMEOUT_SECS } from "./apify";
 import { PlatformError, type CommentSample, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
 import { itemError, num } from "./util";
 
@@ -135,7 +135,7 @@ export function createInstagramAdapter(opts: { apify?: ApifyClient; fetchImpl?: 
       let baseline: CreatorBaseline | null = null;
       if (post.author.handle) {
         try {
-          const profile = parseInstagramProfile(await apify.run<Item>(profileActor(), { usernames: [post.author.handle] }), link.externalId);
+          const profile = parseInstagramProfile(await apify.run<Item>(profileActor(), { usernames: [post.author.handle] }, APIFY_BASELINE_TIMEOUT_SECS), link.externalId);
           post.author.followers = profile.followers;
           baseline = profile.baseline;
         } catch (e) {

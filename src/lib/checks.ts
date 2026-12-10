@@ -274,35 +274,26 @@ export async function recentChecks(limit = 8): Promise<PostRow[]> {
  * Runs a few posts at a time and stops starting new ones near the time budget;
  * anything left over is still due and is picked up by the next run.
  */
-export async function refreshDue(batchSize: number, opts: { concurrency?: number; budgetMs?: number } = {}) {
-  const started = Date.now();
-  const concurrency = opts.concurrency ?? TRACKING.cronConcurrency;
-  const budgetMs = opts.budgetMs ?? TRACKING.cronBudgetSeconds * 1000;
-  const nowIso = new Date().toISOString();
-  const due = must<PostRow[]>(
-    await db().from("posts").select("*").eq("status", "ok").lte("next_check_at", nowIso).order("next_check_at", { ascending: true }).limit(batchSize),
+/** Ids of tracked posts whose next re-check is due, oldest first. */
+export async function dueIds(limit: number): Promise<string[]> {
+  const rows = must<{ id: string }[]>(
+    await db().from("posts").select("id").eq("status", "ok").lte("next_check_at", new Date().toISOString()).order("next_check_at", { ascending: true }).limit(limit),
     "load due posts",
   );
-  const results = { due: due.length, refreshed: 0, failed: 0, deferred: 0 };
-  let next = 0;
-  async function worker() {
-    while (next < due.length) {
-      if (Date.now() - started > budgetMs) {
-        results.deferred = due.length - next;
-        next = due.length;
-        return;
-      }
-      const post = due[next++];
-      try {
-        await refreshPost(post, "cron");
-        await updateCommentQuality(post.id);
-        results.refreshed++;
-      } catch (e) {
-        results.failed++;
-        console.error(`refresh ${post.id} failed`, (e as Error).message);
-      }
-    }
+  return rows.map((r) => r.id);
+}
+
+/**
+ * One scheduled re-check. Stats and comments are separate steps so each fits in one
+ * short serverless request (Netlify caps synchronous functions at 60 seconds).
+ */
+export async function refreshOne(postId: string, task: "stats" | "comments"): Promise<"done" | "skipped"> {
+  if (task === "comments") {
+    await updateCommentQuality(postId);
+    return "done";
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, due.length) }, worker));
-  return results;
+  const post = must<PostRow | null>(await db().from("posts").select("*").eq("id", postId).maybeSingle(), "load post");
+  if (!post || post.status !== "ok" || !post.next_check_at || new Date(post.next_check_at) > new Date()) return "skipped";
+  await refreshPost(post, "cron");
+  return "done";
 }

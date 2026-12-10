@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 
 export function clientIp(headers: Headers): string {
+  // Netlify sets this to the real client address; it can't be spoofed by the caller.
+  const nf = headers.get("x-nf-client-connection-ip");
+  if (nf) return nf.trim();
   const fwd = headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0].trim();
   return headers.get("x-real-ip") ?? "unknown";
