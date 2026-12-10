@@ -22,6 +22,13 @@ export interface ManualAnalytics {
 
 export type CommentQuality = "mostly_real" | "mixed" | "mostly_generic";
 
+export interface CommentQualityDetail {
+  real: number;
+  generic: number;
+  suspicious: number;
+  sample: number;
+}
+
 export interface ScoringInput {
   platform: Platform;
   views: number;
@@ -37,6 +44,7 @@ export interface ScoringInput {
   snapshots?: SnapshotPoint[];
   analytics?: ManualAnalytics | null;
   commentQuality?: CommentQuality | null;
+  commentQualityDetail?: CommentQualityDetail | null;
   /** Defaults to now. Passed in so tests are deterministic. */
   now?: Date;
 }

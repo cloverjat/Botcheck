@@ -6,6 +6,11 @@ import { useState } from "react";
 interface Props {
   id: string;
   initial: { targetCountryPct?: number | null; avgPctViewed?: number | null; feedTrafficPct?: number | null } | null;
+  /** Set when the numbers came from the creator's connected account; the form is then locked. */
+  verified?: { source: string; at: string; topCountries: string[] } | null;
+  /** Link that starts "Connect YouTube" for this check, when available. */
+  connectHref?: string | null;
+  notice?: { ok: boolean; text: string } | null;
 }
 
 const FIELDS = [
@@ -14,7 +19,7 @@ const FIELDS = [
   { key: "feedTrafficPct", label: "Views from the feed (%)", hint: "For You / Shorts feed / Reels tab" },
 ] as const;
 
-export function AnalyticsPanel({ id, initial }: Props) {
+export function AnalyticsPanel({ id, initial, verified, connectHref, notice }: Props) {
   const router = useRouter();
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map((f) => [f.key, initial?.[f.key] == null ? "" : String(initial[f.key])])),
@@ -34,10 +39,41 @@ export function AnalyticsPanel({ id, initial }: Props) {
     router.refresh();
   }
 
+  const banner = notice && <p className={notice.ok ? "note tone-good" : "error"} style={{ margin: 0 }} role="status">{notice.text}</p>;
+
+  if (verified) {
+    const row = (label: string, v: number | null | undefined) => (
+      <div className="stat"><b>{v == null ? "–" : `${v}%`}</b><span>{label}</span></div>
+    );
+    return (
+      <div className="stack">
+        {banner}
+        <p className="small" style={{ margin: 0 }}>
+          <span className="pill tone-good">Verified</span>{" "}
+          Pulled from the creator&apos;s {verified.source} on {new Date(verified.at).toLocaleDateString()}.
+          {verified.topCountries.length > 0 && <span className="muted"> Top countries: {verified.topCountries.join(", ")}.</span>}
+        </p>
+        <div className="stats">
+          {row("views from target countries", initial?.targetCountryPct)}
+          {row("of the video watched", initial?.avgPctViewed)}
+          {row("views from the feed", initial?.feedTrafficPct)}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="stack">
+      {banner}
+      {connectHref && (
+        <div className="row" style={{ paddingBottom: 12, borderBottom: "1px solid var(--border)" }}>
+          <a className="btn" href={connectHref} style={{ textDecoration: "none" }}>Connect YouTube</a>
+          <span className="small muted" style={{ flex: "1 1 220px" }}>Creator? Sign in to import verified watch time, countries and traffic sources. We read this video&apos;s numbers once and keep no access.</span>
+        </div>
+      )}
       <p className="muted small" style={{ margin: 0 }}>
-        If the creator shares their analytics screenshot, enter the numbers here. Leave a field blank if you don&apos;t have it.
+        {connectHref ? "Or, if the creator shares an analytics screenshot, " : "If the creator shares their analytics screenshot, "}
+        enter the numbers here. Leave a field blank if you don&apos;t have it.
       </p>
       <div className="form-grid">
         {FIELDS.map((f) => (

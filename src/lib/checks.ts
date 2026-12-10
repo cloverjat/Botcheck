@@ -1,12 +1,13 @@
 import "server-only";
-import { RATE_LIMIT } from "@/lib/config";
+import { classifyComments, isConfigured as llmConfigured } from "@/lib/commentQuality";
+import { COMMENT_QUALITY, RATE_LIMIT, TRACKING } from "@/lib/config";
 import { db, type PostRow, type ScoreRow, type SnapshotRow } from "@/lib/db";
 import { buildScoringInput } from "@/lib/inputs";
 import { getAdapter, parseLink, PlatformError, type PostStats } from "@/lib/platforms";
 import { allow } from "@/lib/ratelimit";
 import { scorePost } from "@/lib/scoring";
 import type { ManualAnalytics } from "@/lib/scoring/types";
-import { isFresh, nextCheckAt, trackingUntil } from "@/lib/tracking";
+import { isFresh, nextCheckAt, shouldReadComments, trackingUntil } from "@/lib/tracking";
 
 export class RateLimitedError extends Error {
   constructor() {
@@ -25,7 +26,7 @@ async function loadSnapshots(postId: string): Promise<SnapshotRow[]> {
 }
 
 /** Recompute and store the score for a post from everything we know about it. */
-export async function rescore(postId: string, trigger: "check" | "cron" | "analytics") {
+export async function rescore(postId: string, trigger: "check" | "cron" | "analytics" | "comments") {
   const post = must<PostRow>(await db().from("posts").select("*").eq("id", postId).single(), "load post");
   const snaps = await loadSnapshots(postId);
   const result = scorePost(buildScoringInput(post, snaps));
@@ -92,7 +93,7 @@ export async function refreshPost(post: PostRow, trigger: "check" | "cron"): Pro
     );
     await rescore(post.id, trigger);
   } catch (e) {
-    const gone = e instanceof PlatformError && (e.code === "not_found" || e.code === "private");
+    const gone = e instanceof PlatformError && (e.code === "not_found" || e.code === "private" || e.code === "no_views");
     const transient = e instanceof PlatformError && (e.code === "quota" || e.code === "provider" || e.code === "not_configured");
     await db()
       .from("posts")
@@ -113,8 +114,14 @@ export async function refreshPost(post: PostRow, trigger: "check" | "cron"): Pro
  * Re-uses a recent fetch (≤30 min old) without spending API credits.
  */
 export async function runCheck(rawUrl: string, ip: string): Promise<{ id: string; cached: boolean }> {
-  const link = parseLink(rawUrl);
+  let link = parseLink(rawUrl);
   const now = new Date();
+  // Short and share links (vm.tiktok.com/…, instagram.com/share/…) are expanded first
+  // so they share a cache entry with the full link.
+  if (link.externalId.startsWith("short:") || link.externalId.startsWith("share:")) {
+    const a = getAdapter(link.platform);
+    if (a.resolveLink) link = await a.resolveLink(link);
+  }
 
   const existing = must<PostRow | null>(await db().from("posts").select("*").eq("canonical_url", link.canonicalUrl).maybeSingle(), "find post");
   if (existing && (isFresh(existing.last_fetched_at, now) || existing.status === "unavailable")) {
@@ -167,6 +174,55 @@ export async function runCheck(rawUrl: string, ip: string): Promise<{ id: string
   return { id, cached: false };
 }
 
+/**
+ * Read the post's comments and label them with Claude, then rescore.
+ * Runs after the response for fresh checks and inline in the cron. Never throws.
+ */
+export async function updateCommentQuality(postId: string): Promise<void> {
+  try {
+    if (!llmConfigured()) return;
+    const post = must<PostRow>(await db().from("posts").select("*").eq("id", postId).single(), "load post");
+    if (post.status !== "ok") return;
+    const latest = must<SnapshotRow | null>(
+      await db().from("snapshots").select("*").eq("post_id", postId).order("fetched_at", { ascending: false }).limit(1).maybeSingle(),
+      "latest snapshot",
+    );
+    if (!shouldReadComments(post, latest?.comments ?? null, new Date())) return;
+    const adapter = getAdapter(post.platform);
+    if (!adapter.fetchComments) return;
+
+    const comments = await adapter.fetchComments({ platform: post.platform, externalId: post.external_id, canonicalUrl: post.canonical_url }, COMMENT_QUALITY.maxComments);
+    const result = await classifyComments(comments);
+    must(
+      await db()
+        .from("posts")
+        .update({
+          comment_quality: result?.quality ?? null,
+          comment_quality_detail: result ? { real: result.real, generic: result.generic, suspicious: result.suspicious, sample: result.sample } : null,
+          comment_quality_at: new Date().toISOString(),
+          comment_quality_comments: latest?.comments ?? null,
+        })
+        .eq("id", postId),
+      "save comment quality",
+    );
+    if (result) await rescore(postId, "comments");
+  } catch (e) {
+    console.error(`comment quality for ${postId} failed`, (e as Error).message);
+  }
+}
+
+/** Analytics pulled from the creator's own account. They replace (and lock) any hand-entered numbers. */
+export async function saveVerifiedAnalytics(postId: string, source: "youtube", analytics: ManualAnalytics, detail: PostRow["analytics_detail"]) {
+  must(
+    await db()
+      .from("posts")
+      .update({ analytics, analytics_source: source, analytics_verified_at: new Date().toISOString(), analytics_detail: detail })
+      .eq("id", postId),
+    "save verified analytics",
+  );
+  return rescore(postId, "analytics");
+}
+
 function cleanPct(v: unknown): number | null {
   if (v === "" || v == null) return null;
   const n = Number(v);
@@ -175,6 +231,9 @@ function cleanPct(v: unknown): number | null {
 }
 
 export async function saveAnalytics(postId: string, input: Record<string, unknown>) {
+  const current = must<{ analytics_source: string } | null>(await db().from("posts").select("analytics_source").eq("id", postId).maybeSingle(), "load post");
+  if (!current) throw new Error("Check not found.");
+  if (current.analytics_source !== "manual") throw new Error("These analytics were verified from the creator's account and can't be edited here.");
   const analytics: ManualAnalytics = {
     targetCountryPct: cleanPct(input.targetCountryPct),
     avgPctViewed: cleanPct(input.avgPctViewed),
@@ -210,22 +269,40 @@ export async function recentChecks(limit = 8): Promise<PostRow[]> {
   );
 }
 
-/** Refresh everything that is due. Called by the cron route. */
-export async function refreshDue(batchSize: number) {
+/**
+ * Refresh everything that is due. Called by the cron route.
+ * Runs a few posts at a time and stops starting new ones near the time budget;
+ * anything left over is still due and is picked up by the next run.
+ */
+export async function refreshDue(batchSize: number, opts: { concurrency?: number; budgetMs?: number } = {}) {
+  const started = Date.now();
+  const concurrency = opts.concurrency ?? TRACKING.cronConcurrency;
+  const budgetMs = opts.budgetMs ?? TRACKING.cronBudgetSeconds * 1000;
   const nowIso = new Date().toISOString();
   const due = must<PostRow[]>(
     await db().from("posts").select("*").eq("status", "ok").lte("next_check_at", nowIso).order("next_check_at", { ascending: true }).limit(batchSize),
     "load due posts",
   );
-  const results = { due: due.length, refreshed: 0, failed: 0 };
-  for (const post of due) {
-    try {
-      await refreshPost(post, "cron");
-      results.refreshed++;
-    } catch (e) {
-      results.failed++;
-      console.error(`refresh ${post.id} failed`, (e as Error).message);
+  const results = { due: due.length, refreshed: 0, failed: 0, deferred: 0 };
+  let next = 0;
+  async function worker() {
+    while (next < due.length) {
+      if (Date.now() - started > budgetMs) {
+        results.deferred = due.length - next;
+        next = due.length;
+        return;
+      }
+      const post = due[next++];
+      try {
+        await refreshPost(post, "cron");
+        await updateCommentQuality(post.id);
+        results.refreshed++;
+      } catch (e) {
+        results.failed++;
+        console.error(`refresh ${post.id} failed`, (e as Error).message);
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, due.length) }, worker));
   return results;
 }

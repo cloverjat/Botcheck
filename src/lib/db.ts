@@ -28,7 +28,13 @@ export interface PostRow {
   published_at: string | null;
   baseline: { avgViews: number; avgLikeRate: number; sampleSize: number } | null;
   analytics: { targetCountryPct?: number | null; avgPctViewed?: number | null; feedTrafficPct?: number | null } | null;
+  analytics_source: "manual" | "youtube";
+  analytics_verified_at: string | null;
+  analytics_detail: { countries: { code: string; views: number }[]; traffic: { type: string; views: number }[] } | null;
   comment_quality: "mostly_real" | "mixed" | "mostly_generic" | null;
+  comment_quality_detail: import("@/lib/scoring/types").CommentQualityDetail | null;
+  comment_quality_at: string | null;
+  comment_quality_comments: number | null;
   status: "ok" | "unavailable" | "error";
   last_error: string | null;
   is_public: boolean;
