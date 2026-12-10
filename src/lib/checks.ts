@@ -211,6 +211,18 @@ export async function updateCommentQuality(postId: string): Promise<void> {
   }
 }
 
+/** Analytics pulled from the creator's own account. They replace (and lock) any hand-entered numbers. */
+export async function saveVerifiedAnalytics(postId: string, source: "youtube", analytics: ManualAnalytics, detail: PostRow["analytics_detail"]) {
+  must(
+    await db()
+      .from("posts")
+      .update({ analytics, analytics_source: source, analytics_verified_at: new Date().toISOString(), analytics_detail: detail })
+      .eq("id", postId),
+    "save verified analytics",
+  );
+  return rescore(postId, "analytics");
+}
+
 function cleanPct(v: unknown): number | null {
   if (v === "" || v == null) return null;
   const n = Number(v);
@@ -219,6 +231,9 @@ function cleanPct(v: unknown): number | null {
 }
 
 export async function saveAnalytics(postId: string, input: Record<string, unknown>) {
+  const current = must<{ analytics_source: string } | null>(await db().from("posts").select("analytics_source").eq("id", postId).maybeSingle(), "load post");
+  if (!current) throw new Error("Check not found.");
+  if (current.analytics_source !== "manual") throw new Error("These analytics were verified from the creator's account and can't be edited here.");
   const analytics: ManualAnalytics = {
     targetCountryPct: cleanPct(input.targetCountryPct),
     avgPctViewed: cleanPct(input.avgPctViewed),

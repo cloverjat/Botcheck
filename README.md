@@ -5,7 +5,7 @@ Built for clippers, brands and campaign managers checking clips before paying fo
 
 > This is an estimate from public signals, not proof of botting. Platforms and campaign sites use their own models.
 
-**Status: Phase 3, YouTube Shorts + TikTok + Instagram Reels, with the LLM comment-quality check.** X (phase 4) plugs into the same adapter interface.
+**Status: Phase 4 — YouTube Shorts, TikTok, Instagram Reels and X, with the LLM comment-quality check and "Connect YouTube" for verified creator analytics.**
 
 ## How it works
 
@@ -14,6 +14,7 @@ Built for clippers, brands and campaign managers checking clips before paying fo
    - **YouTube** (`src/lib/platforms/youtube.ts`, official Data API): views, likes, comments, publish time, channel subscribers, channel creation date, and the creator's last ~20 uploads for their usual views and like rate.
    - **TikTok** (`src/lib/platforms/tiktok.ts`, via Apify): views, likes, comments, shares, saves, post time, author followers, and the creator's last ~20 videos. `vm.tiktok.com` short links are expanded first, so they share history with the full link. TikTok doesn't publish account creation dates, so the account signal uses followers only.
    - **Instagram Reels** (`src/lib/platforms/instagram.ts`, via Apify): plays (falling back to the older view count), likes (null when hidden), comments, post time, followers, and the creator's recent Reels from their profile. `/p/`, `/reel/`, `/reels/` and `/tv/` links all map to one canonical URL, and `instagram.com/share/…` links are expanded first. Photos and carousels have no public view count, so they get a friendly "paste a Reel" message. Instagram doesn't expose shares, saves or account age.
+   - **X** (`src/lib/platforms/x.ts`, via Apify's Tweet Scraper V2): views, likes, replies, retweets + quotes (as shares), bookmarks (as saves), post time, followers, account creation date, the creator's ~20 latest posts, and replies from the conversation. This is much cheaper than X's official pay-per-use API (about $0.40 per 1,000 tweets vs $0.005 per post read). Posts from before X counted views (late 2022) get a friendly "no view count" message.
 3. **Comment quality** (`src/lib/commentQuality.ts`): after the first score is shown, the server reads up to 100 comments and asks Claude to label each one *real*, *generic* or *suspicious*. 60%+ real → risk 0, 30% or less → risk 1, otherwise 0.4. This runs in the background, and the page says "Reading the comments now" until it's done. Comments are re-read only when the count has grown 1.5× and the last read is 24h+ old.
 4. The post is scored right away from whatever signals have data (`src/lib/scoring/`), and the score is stored with a confidence level.
 5. A cron job re-fetches tracked links **every 3 hours for 3 days, then daily up to 30 days** (`src/lib/tracking.ts`). Each run adds a snapshot and rescores, which enables the *spike shape* and *views dropped* signals and the views-over-time chart.
@@ -27,21 +28,34 @@ Confidence: High with 7+ signals, Medium with 4–6, Low with fewer.
 
 Every threshold, weight and engagement benchmark is in **`src/lib/config.ts`**.
 
-| # | Signal | Weight | YouTube | TikTok | Instagram |
-|---|---|---|---|---|---|
-| 1 | Engagement vs views | 3 | ✅ | ✅ | ✅ (needs public likes) |
-| 2 | Comments per 1K views | 2 | ✅ | ✅ | ✅ |
-| 3 | Shares + saves | 2 | – not exposed | ✅ | – not exposed |
-| 4 | Spike shape | 1.5 | ✅ once tracked 24h+ | ✅ once tracked 24h+ | ✅ once tracked 24h+ |
-| 5 | Views dropped later | 2.5 | ✅ from the 2nd snapshot | ✅ from the 2nd snapshot | ✅ from the 2nd snapshot |
-| 6 | Vs the creator's usual posts | 2 | ✅ last ~20 uploads | ✅ last ~20 videos | ✅ Reels among the latest ~12 posts |
-| 7 | Audience country | 2 | via "Add analytics" | via "Add analytics" | via "Add analytics" |
-| 8 | Watch time | 2 | via "Add analytics" | via "Add analytics" | via "Add analytics" |
-| 9 | Feed traffic | 1.5 | via "Add analytics" | via "Add analytics" | via "Add analytics" |
-| 10 | Comment quality (Claude) | 1.5 | ✅ (5+ comments) | ✅ (5+ comments) | ✅ (5+ comments) |
-| 11 | Account | 1.5 | ✅ age + followers | ✅ followers only | ✅ followers only |
+| # | Signal | Weight | YouTube | TikTok | Instagram | X |
+|---|---|---|---|---|---|---|
+| 1 | Engagement vs views | 3 | ✅ | ✅ | ✅ (needs public likes) | ✅ |
+| 2 | Comments per 1K views | 2 | ✅ | ✅ | ✅ | ✅ replies |
+| 3 | Shares + saves | 2 | – not exposed | ✅ | – not exposed | ✅ reposts + quotes, bookmarks |
+| 4 | Spike shape | 1.5 | ✅ once tracked 24h+ | ✅ once tracked 24h+ | ✅ once tracked 24h+ | ✅ once tracked 24h+ |
+| 5 | Views dropped later | 2.5 | ✅ from the 2nd snapshot | ✅ from the 2nd snapshot | ✅ from the 2nd snapshot | ✅ from the 2nd snapshot |
+| 6 | Vs the creator's usual posts | 2 | ✅ last ~20 uploads | ✅ last ~20 videos | ✅ Reels among the latest ~12 posts | ✅ last ~20 posts |
+| 7 | Audience country | 2 | ✅ Connect YouTube, or by hand | by hand | by hand | by hand |
+| 8 | Watch time | 2 | ✅ Connect YouTube, or by hand | by hand | by hand | by hand |
+| 9 | Feed traffic | 1.5 | ✅ Connect YouTube, or by hand | by hand | by hand | by hand |
+| 10 | Comment quality (Claude) | 1.5 | ✅ (5+ comments) | ✅ (5+ comments) | ✅ (5+ comments) | ✅ (5+ replies) |
+| 11 | Account | 1.5 | ✅ age + followers | ✅ followers only | ✅ followers only | ✅ age + followers |
 
-A brand-new check starts at **Medium** confidence (5–6 signals). TikTok reaches **High** (7+) after its first re-check about 3 hours later. YouTube and Instagram get there once the post is 24h+ old and has been re-checked. Adding analytics raises confidence on any platform.
+A brand-new check starts at **Medium** confidence (5–6 signals). TikTok and X reach **High** (7+) after their first re-check about 3 hours later. YouTube and Instagram get there once the post is 24h+ old and has been re-checked. Adding analytics raises confidence on any platform, and a YouTube creator connecting their account takes it to 10 signals.
+
+### Connect YouTube (verified creator analytics)
+
+On a YouTube result page, the creator can click **Connect YouTube** and sign in with Google (`src/lib/connect/youtube.ts`, `src/app/api/connect/youtube/*`):
+
+1. We check that the signed-in account owns the channel that posted the video (brand accounts included). Anyone else gets "doesn't own the channel".
+2. We read three YouTube Analytics reports for that one video: **average % viewed**, **views by country** (share from `TARGET_COUNTRIES`, default US, GB, CA, AU, IE, NZ), and **views by traffic source** (share from the Shorts feed).
+3. We **revoke the token immediately**. No tokens are stored, only the numbers and a country/traffic breakdown.
+4. The numbers fill signals 7–9, marked **Verified**, and lock the public "Add analytics" form for that post.
+
+The OAuth `state` is HMAC-signed and bound to an httpOnly cookie on the creator's browser, and it expires after 15 minutes. YouTube Analytics can lag 2–3 days for new videos; in that case the creator is told to try again later.
+
+**Why only YouTube?** It's the one platform where this is free and open to any creator. Instagram's equivalent (Graph API insights) needs a Meta app review and a Business/Creator account. TikTok's needs their Business API. X has no per-post audience analytics in its API. The adapter design leaves room to add them.
 
 The "Add analytics" thresholds (7–9) are our own defaults, since the brief left them open: **target-country share** (≤20% → risk 1, ≥60% → 0), **average % watched** (≤15% → 1, ≥50% → 0) and **feed traffic share** (≤15% → 1, ≥50% → 0).
 
@@ -52,8 +66,13 @@ The "Add analytics" thresholds (7–9) are our own defaults, since the brief lef
 1. **Google Cloud** (free): create a project, enable **YouTube Data API v3**, then create an **API key** under *APIs & Services → Credentials*. Restrict the key to the YouTube Data API. The default quota is 10,000 units/day; one check costs about 4 units.
 2. **Supabase** (free tier is fine): create a project.
 3. **Vercel**: import this GitHub repo.
-4. **Apify** (for TikTok and Instagram): create an account and copy your API token. It's pay-per-use: the scraper actors charge per result, so expect a fraction of a cent to a few cents per check (one post, the creator's recent posts, and up to 100 comments). Check the actors' current pricing on Apify.
-5. **Anthropic** (for comment quality): create an API key in the Claude Console. Each read sends up to 100 short comments to `claude-opus-5-5` at low effort, which costs roughly a few cents. The model is set in `COMMENT_QUALITY` in `src/lib/config.ts`.
+4. **Apify** (for TikTok, Instagram and X): create an account and copy your API token. It's pay-per-use: the scraper actors charge per result, so expect a fraction of a cent to a few cents per check (one post, the creator's recent posts, and up to 100 comments). Check the actors' current pricing on Apify.
+5. **Google OAuth** (for Connect YouTube, optional), in the same Google Cloud project as the API key:
+   - Enable the **YouTube Analytics API**.
+   - Set up the **OAuth consent screen** with the scopes `yt-analytics.readonly` and `youtube.readonly`.
+   - Create an **OAuth client ID** of type *Web application*, with the redirect URI `https://<your-domain>/api/connect/youtube/callback`.
+   - Until Google verifies the app, only accounts added as test users (up to 100) can connect. Submit the app for verification before opening it to everyone.
+6. **Anthropic** (for comment quality): create an API key in the Claude Console. Each read sends up to 100 short comments to `claude-opus-5-5` at low effort, which costs roughly a few cents. The model is set in `COMMENT_QUALITY` in `src/lib/config.ts`.
 
 ### Environment variables
 
@@ -64,13 +83,18 @@ The "Add analytics" thresholds (7–9) are our own defaults, since the brief lef
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Supabase → Project Settings → API → `service_role` (or the newer secret key). **Server only.** |
 | `CRON_SECRET` | yes | Any long random string (`openssl rand -hex 32`). Vercel Cron sends it automatically. |
 | `RATE_LIMIT_SALT` | optional | Random string used when hashing IPs |
-| `APIFY_TOKEN` | for TikTok + Instagram | apify.com → Settings → API & Integrations |
+| `APIFY_TOKEN` | for TikTok, Instagram and X | apify.com → Settings → API & Integrations |
 | `ANTHROPIC_API_KEY` | for comment quality | console.anthropic.com → API keys |
 | `APIFY_TIKTOK_ACTOR` | optional | Defaults to `clockworks~tiktok-scraper` |
 | `APIFY_TIKTOK_COMMENTS_ACTOR` | optional | Defaults to `clockworks~tiktok-comments-scraper` |
 | `APIFY_INSTAGRAM_ACTOR` | optional | Defaults to `apify~instagram-scraper` |
 | `APIFY_INSTAGRAM_PROFILE_ACTOR` | optional | Defaults to `apify~instagram-profile-scraper` |
 | `APIFY_INSTAGRAM_COMMENTS_ACTOR` | optional | Defaults to `apify~instagram-comment-scraper` |
+| `APIFY_X_ACTOR` | optional | Defaults to `apidojo~tweet-scraper` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Connect YouTube | Google Cloud → Credentials → OAuth client ID (Web application) |
+| `OAUTH_STATE_SECRET` | for Connect YouTube | Any long random string (`openssl rand -hex 32`) |
+| `PUBLIC_SITE_URL` | optional | Your site's URL, if a proxy changes the host seen by the app |
+| `TARGET_COUNTRIES` | optional | Comma-separated ISO codes counted as "target" (default `US,GB,CA,AU,IE,NZ`) |
 
 None of these use the `NEXT_PUBLIC_` prefix, so none are sent to the browser. All database access happens on the server with the service-role key. Row-level security is on with no policies, so the public anon key can read or write nothing.
 
@@ -79,7 +103,7 @@ None of these use the `NEXT_PUBLIC_` prefix, so none are sent to the browser. Al
 Run the migrations in `supabase/migrations/`, in filename order, using **either**:
 
 - the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`, **or**
-- the Supabase dashboard: open the SQL editor, then paste and run each file in order (`20261210000000_init.sql`, then `20261211000000_comment_quality.sql`).
+- the Supabase dashboard: open the SQL editor, then paste and run each file in order (`20261210000000_init.sql`, `20261211000000_comment_quality.sql`, then `20261212000000_connected_analytics.sql`).
 
 Tables: `posts` (one row per link, with latest score and tracking schedule), `snapshots` (numbers at each fetch), `scores` (score history with every signal's reason) and `rate_limits` (hashed IP counters, plus the `hit_rate_limit()` function).
 
@@ -106,14 +130,15 @@ To trigger the tracker by hand: `curl -H "Authorization: Bearer $CRON_SECRET" ht
 - **Cache:** the same link is never re-fetched more than once every 30 minutes.
 - **Comment text** is sent to the Claude API for labelling. The prompt tells the model to treat comments as data, and its output is limited to a fixed JSON schema of labels, so a comment can at most mislabel itself. Refusals are retried on a fallback model server-side (`fallbacks: "default"`). If that also declines, the signal just has no data.
 - **Errors:** deleted or private posts, unsupported platforms, quota exhaustion and provider errors each show a friendly message. If a tracked post disappears, its history stays visible and tracking stops.
-- **Known limitation:** "Add analytics" is open to anyone who has the link (rate-limited to 30 saves/hour per IP). Each saved score is tagged `trigger = 'analytics'` in the `scores` table. Lock this down when accounts or OAuth arrive in phase 4.
+- **Hand-entered analytics** are open to anyone who has the link (rate-limited to 30 saves/hour per IP). Each saved score is tagged `trigger = 'analytics'` in the `scores` table. Once a creator connects YouTube, the verified numbers replace them and the form is locked for that post.
 
 ## Project layout
 
 ```
 src/lib/config.ts              all weights, thresholds, benchmarks, schedules
 src/lib/scoring/               pure scoring: one function per signal + scorePost()
-src/lib/platforms/             PlatformAdapter interface, link detection, YouTube/TikTok/Instagram adapters, Apify client
+src/lib/platforms/             PlatformAdapter interface, link detection, YouTube/TikTok/Instagram/X adapters, Apify client
+src/lib/connect/               Connect YouTube: signed OAuth state, Google token exchange, Analytics reports
 src/lib/commentQuality.ts      Claude comment labelling
 src/lib/checks.ts              orchestration: check, refresh, rescore, analytics
 src/lib/tracking.ts            re-check schedule + 30-min cache

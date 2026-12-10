@@ -6,13 +6,14 @@ import { ScoreRing } from "@/components/ScoreRing";
 import { ViewsChart } from "@/components/ViewsChart";
 import { getCheck } from "@/lib/checks";
 import { isConfigured as llmConfigured } from "@/lib/commentQuality";
+import { CONNECT_ERROR_MESSAGES, isConfigured as youtubeConnectConfigured, type ConnectError } from "@/lib/connect/youtube";
 import { BANDS, COMMENT_QUALITY, DISCLAIMER, PLATFORM_LABELS } from "@/lib/config";
 import { fmtNum } from "@/lib/format";
 import { buildReport } from "@/lib/report";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
+type Params = { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id } = await params;
@@ -35,8 +36,9 @@ function timeAgo(iso: string | null) {
   return `${Math.round(h / 24)} days ago`;
 }
 
-export default async function CheckPage({ params }: Params) {
+export default async function CheckPage({ params, searchParams }: Params) {
   const { id } = await params;
+  const sp = (await searchParams) ?? {};
   const check = await getCheck(id);
   if (!check) notFound();
   const { post, snapshots, score } = check;
@@ -47,6 +49,22 @@ export default async function CheckPage({ params }: Params) {
   const withoutData = signals.filter((s) => s.risk == null);
   const readingComments =
     post.status === "ok" && !post.comment_quality_at && llmConfigured() && (latest?.comments ?? 0) >= COMMENT_QUALITY.minComments;
+
+  const connectError = typeof sp.connect_error === "string" ? (sp.connect_error as ConnectError["code"]) : null;
+  const notice = sp.connected
+    ? { ok: true, text: "Imported from YouTube Analytics. Score updated." }
+    : connectError
+      ? { ok: false, text: CONNECT_ERROR_MESSAGES[connectError] ?? CONNECT_ERROR_MESSAGES.google }
+      : null;
+  const verified =
+    post.analytics_source !== "manual" && post.analytics_verified_at
+      ? {
+          source: post.analytics_source === "youtube" ? "YouTube Analytics" : post.analytics_source,
+          at: post.analytics_verified_at,
+          topCountries: (post.analytics_detail?.countries ?? []).slice(0, 3).map((c) => c.code),
+        }
+      : null;
+  const connectHref = post.platform === "youtube" && youtubeConnectConfigured() ? `/api/connect/youtube/start?check=${post.id}` : null;
 
   const report = buildReport({
     platform: post.platform,
@@ -148,8 +166,8 @@ export default async function CheckPage({ params }: Params) {
       </section>
 
       <section className="card">
-        <h2>Add analytics</h2>
-        <AnalyticsPanel id={post.id} initial={post.analytics} />
+        <h2>{verified ? "Creator analytics" : "Add analytics"}</h2>
+        <AnalyticsPanel id={post.id} initial={post.analytics} verified={verified} connectHref={connectHref} notice={notice} />
       </section>
     </div>
   );

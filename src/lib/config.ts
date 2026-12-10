@@ -114,6 +114,16 @@ export const COMMENT_QUALITY = {
   recheckAfterHours: 24,
 } as const;
 
+export const CONNECTED_ANALYTICS = {
+  /**
+   * Countries counted as "target" for the audience-country signal (ISO 3166-1 alpha-2).
+   * Override per deployment with TARGET_COUNTRIES="US,GB,CA".
+   */
+  targetCountries: (process.env.TARGET_COUNTRIES || "US,GB,CA,AU,IE,NZ").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean),
+  /** YouTube Analytics traffic source types that count as "feed" views. */
+  youtubeFeedTrafficTypes: ["SHORTS"],
+} as const;
+
 export const RATE_LIMIT = { checksPerWindow: 10, windowSeconds: 3600 } as const;
 
 export const DISCLAIMER =

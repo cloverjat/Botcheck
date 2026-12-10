@@ -30,7 +30,7 @@ export default async function Home() {
       <section className="card stack">
         <CheckForm />
         <p className="small muted" style={{ margin: 0 }}>
-          YouTube Shorts, TikTok and Instagram Reels today. X is coming next.
+          Works with YouTube Shorts, TikTok, Instagram Reels and X.
         </p>
         <p className="note" style={{ margin: 0 }}>{DISCLAIMER}</p>
       </section>
