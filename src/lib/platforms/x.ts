@@ -1,5 +1,5 @@
 import type { CreatorBaseline } from "@/lib/scoring/types";
-import { createApifyClient, type ApifyClient } from "./apify";
+import { createApifyClient, type ApifyClient, APIFY_BASELINE_TIMEOUT_SECS } from "./apify";
 import { PlatformError, type CommentSample, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
 import { itemError, num } from "./util";
 
@@ -105,7 +105,7 @@ export function createXAdapter(opts: { apify?: ApifyClient } = {}): PlatformAdap
       let baseline: CreatorBaseline | null = null;
       if (post.author.handle) {
         try {
-          const recent = await apify.run<Item>(actor(), { searchTerms: [`from:${post.author.handle} -filter:replies`], sort: "Latest", maxItems: BASELINE_POSTS + 1 });
+          const recent = await apify.run<Item>(actor(), { searchTerms: [`from:${post.author.handle} -filter:replies`], sort: "Latest", maxItems: BASELINE_POSTS + 1 }, APIFY_BASELINE_TIMEOUT_SECS);
           baseline = baselineFromTweets(recent, link.externalId);
         } catch (e) {
           if (e instanceof PlatformError && e.code === "quota") throw e;

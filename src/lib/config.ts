@@ -92,12 +92,8 @@ export const TRACKING = {
   totalDays: 30,
   /** Don't re-fetch the same link more often than this. */
   cacheMinutes: 30,
-  /** Max posts refreshed per cron run (keeps the function inside its time limit). */
-  cronBatchSize: 40,
-  /** Posts refreshed in parallel per cron run. */
-  cronConcurrency: 4,
-  /** Stop starting new refreshes after this long (the route's maxDuration is 300s). */
-  cronBudgetSeconds: 200,
+  /** Max posts refreshed per scheduled run (concurrency and time budget live in netlify/functions/refresh-background.mts). */
+  cronBatchSize: 200,
 } as const;
 
 export const COMMENT_QUALITY = {

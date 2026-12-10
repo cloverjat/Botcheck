@@ -17,7 +17,7 @@ Built for clippers, brands and campaign managers checking clips before paying fo
    - **X** (`src/lib/platforms/x.ts`, via Apify's Tweet Scraper V2): views, likes, replies, retweets + quotes (as shares), bookmarks (as saves), post time, followers, account creation date, the creator's ~20 latest posts, and replies from the conversation. This is much cheaper than X's official pay-per-use API (about $0.40 per 1,000 tweets vs $0.005 per post read). Posts from before X counted views (late 2022) get a friendly "no view count" message.
 3. **Comment quality** (`src/lib/commentQuality.ts`): after the first score is shown, the server reads up to 100 comments and asks Claude to label each one *real*, *generic* or *suspicious*. 60%+ real → risk 0, 30% or less → risk 1, otherwise 0.4. This runs in the background, and the page says "Reading the comments now" until it's done. Comments are re-read only when the count has grown 1.5× and the last read is 24h+ old.
 4. The post is scored right away from whatever signals have data (`src/lib/scoring/`), and the score is stored with a confidence level.
-5. A cron job re-fetches tracked links **every 3 hours for 3 days, then daily up to 30 days** (`src/lib/tracking.ts`). Each run adds a snapshot and rescores, which enables the *spike shape* and *views dropped* signals and the views-over-time chart.
+5. A scheduled function re-fetches tracked links **every 3 hours for 3 days, then daily up to 30 days** (`src/lib/tracking.ts`). Each run adds a snapshot and rescores, which enables the *spike shape* and *views dropped* signals and the views-over-time chart.
 6. Pasting a link we already track shows its saved history. If it was fetched in the last 30 minutes, nothing is re-fetched.
 
 ## Scoring
@@ -65,7 +65,7 @@ The "Add analytics" thresholds (7–9) are our own defaults, since the brief lef
 
 1. **Google Cloud** (free): create a project, enable **YouTube Data API v3**, then create an **API key** under *APIs & Services → Credentials*. Restrict the key to the YouTube Data API. The default quota is 10,000 units/day; one check costs about 4 units.
 2. **Supabase** (free tier is fine): create a project.
-3. **Vercel**: import this GitHub repo.
+3. **Netlify** (free plan is fine): import this GitHub repo.
 4. **Apify** (for TikTok, Instagram and X): create an account and copy your API token. It's pay-per-use: the scraper actors charge per result, so expect a fraction of a cent to a few cents per check (one post, the creator's recent posts, and up to 100 comments). Check the actors' current pricing on Apify.
 5. **Google OAuth** (for Connect YouTube, optional), in the same Google Cloud project as the API key:
    - Enable the **YouTube Analytics API**.
@@ -81,7 +81,7 @@ The "Add analytics" thresholds (7–9) are our own defaults, since the brief lef
 | `YOUTUBE_API_KEY` | yes | Google Cloud → Credentials |
 | `SUPABASE_URL` | yes | Supabase → Project Settings → API → Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Supabase → Project Settings → API → `service_role` (or the newer secret key). **Server only.** |
-| `CRON_SECRET` | yes | Any long random string (`openssl rand -hex 32`). Vercel Cron sends it automatically. |
+| `CRON_SECRET` | yes | Any long random string (`openssl rand -hex 32`). Authenticates the scheduled refresh and the background function. |
 | `RATE_LIMIT_SALT` | optional | Random string used when hashing IPs |
 | `APIFY_TOKEN` | for TikTok, Instagram and X | apify.com → Settings → API & Integrations |
 | `ANTHROPIC_API_KEY` | for comment quality | console.anthropic.com → API keys |
@@ -116,13 +116,22 @@ npm run dev                  # http://localhost:3000
 npm test                     # scoring, link parsing, tracking, YouTube adapter
 ```
 
-To trigger the tracker by hand: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/refresh`
+To see which posts are due: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/refresh`. To refresh one: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" -d '{"id":"<post id>","task":"stats"}' http://localhost:3000/api/cron/refresh` (`"task":"comments"` reads comments).
 
-### Deploy on Vercel
+### Deploy on Netlify
 
-1. Import the repo in Vercel and add the env vars above (Production + Preview).
-2. Deploy. `vercel.json` registers the cron `0 */3 * * *` → `/api/cron/refresh`.
-3. **Cron and Vercel plans:** the Hobby (free) plan only allows cron jobs that run **once a day**, so the 3-hourly schedule needs **Pro**. On Hobby, either change the schedule in `vercel.json` to daily, which loses the 3-hour early tracking, or point a free external scheduler (e.g. cron-job.org, or Supabase `pg_cron` + `pg_net`) at `https://<your-app>/api/cron/refresh` every 3 hours with the `Authorization: Bearer <CRON_SECRET>` header. The route only refreshes posts that are due, so calling it more often than needed is safe. Each run refreshes up to 40 due posts, 4 at a time, and stops starting new ones after ~200 seconds. Leftovers stay due for the next run. The check route uses `maxDuration = 120` and the cron uses `300`, so make sure your Vercel plan allows those function durations.
+1. In Netlify, choose **Add new project → Import an existing project → GitHub**, pick this repo and branch `main`. Netlify detects Next.js and uses `netlify.toml` (build `npm run build`, publish `.next`). Its Next.js adapter is added automatically; don't pin it.
+2. Under **Project configuration → Environment variables**, add the variables above. Give the secrets the **Functions** scope (and **Builds**, which Next.js server code also needs), and mark keys as secret. Changing a variable needs a redeploy to take effect.
+3. Deploy. If you use Connect YouTube, add `https://<your-site>.netlify.app/api/connect/youtube/callback` to the OAuth client's redirect URIs.
+
+**How tracking runs on Netlify** (all free-plan features):
+
+- `netlify/functions/refresh-scheduled.mts` runs every 3 hours (`0 */3 * * *`, UTC). Scheduled functions may only run for 30 seconds, so it just starts the background function.
+- `netlify/functions/refresh-background.mts` is a background function, which may run for up to 15 minutes. It lists due posts from `/api/cron/refresh` and refreshes up to 200 of them, 4 at a time, calling the app once per step (stats, then comments). It stops starting new ones after 12 minutes. Leftovers stay due for the next run.
+- After a new check, `/api/check` hands comment reading to the same background function, so the first score isn't held up.
+- Synchronous functions (pages and API routes) are capped at 60 seconds. Apify runs are given 25 seconds for the post and 12 for the creator's recent posts so a check fits. If the creator lookup times out, that one signal just has no data.
+- Scheduled functions only run on the **published production deploy**. To run one by hand, use **Functions → refresh-scheduled → Run now** in the Netlify UI.
+- The rate limiter reads Netlify's `x-nf-client-connection-ip` header, which callers can't spoof.
 
 ## Limits and safety
 
@@ -144,6 +153,7 @@ src/lib/checks.ts              orchestration: check, refresh, rescore, analytics
 src/lib/tracking.ts            re-check schedule + 30-min cache
 src/app/                       pages (/, /check/[id]) and API routes
 supabase/migrations/           SQL schema
+netlify/functions/             scheduled + background functions that drive tracking
 tests/                         vitest (incl. the botted ≥90 / real <10 reference examples)
 ```
 

@@ -1,5 +1,5 @@
 import type { CreatorBaseline } from "@/lib/scoring/types";
-import { createApifyClient, type ApifyClient } from "./apify";
+import { createApifyClient, type ApifyClient, APIFY_BASELINE_TIMEOUT_SECS } from "./apify";
 import { itemError, num } from "./util";
 import { PlatformError, type CommentSample, type ParsedLink, type PlatformAdapter, type PostStats } from "./types";
 
@@ -133,7 +133,7 @@ export function createTikTokAdapter(opts: { apify?: ApifyClient; fetchImpl?: Fet
       const handle = post.author.handle ?? handleFromUrl(link.canonicalUrl);
       if (handle) {
         try {
-          const recent = await apify.run<Item>(postActor(), { profiles: [handle], resultsPerPage: BASELINE_POSTS + 1, ...NO_DOWNLOADS });
+          const recent = await apify.run<Item>(postActor(), { profiles: [handle], resultsPerPage: BASELINE_POSTS + 1, ...NO_DOWNLOADS }, APIFY_BASELINE_TIMEOUT_SECS);
           baseline = baselineFromItems(recent, link.externalId);
           // Profile items carry fresher follower counts when the post item lacks them.
           if (post.author.followers == null) {
