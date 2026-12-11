@@ -3,11 +3,13 @@ import { dueIds, refreshOne } from "@/lib/checks";
 import { TRACKING } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// "all" runs the stats refresh and then the comment read; give it room on hosts that allow it.
+export const maxDuration = 300;
 
 /**
- * Driven by the Netlify background function `refresh-background` (see netlify/functions).
- * GET lists due posts; POST runs one step for one post, so every request stays short.
+ * Driven by a scheduler, either:
+ * - Supabase pg_cron + pg_net (supabase/migrations/20261213000000_scheduler.sql): one POST per due post with task "all", or
+ * - the Netlify background function `refresh-background` (netlify/functions): GET the list, then "stats" and "comments".
  * Both need `Authorization: Bearer $CRON_SECRET`.
  */
 function authorized(req: Request): boolean {
@@ -24,7 +26,7 @@ export async function POST(req: Request) {
   if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json().catch(() => null);
   const id = typeof body?.id === "string" ? body.id : "";
-  const task = body?.task === "comments" ? "comments" : body?.task === "stats" ? "stats" : null;
+  const task = body?.task === "comments" || body?.task === "stats" || body?.task === "all" ? (body.task as "comments" | "stats" | "all") : null;
   if (!/^[0-9a-f-]{36}$/i.test(id) || !task) return NextResponse.json({ error: "bad request" }, { status: 400 });
   try {
     return NextResponse.json({ result: await refreshOne(id, task) });
