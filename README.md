@@ -65,7 +65,7 @@ The "Add analytics" thresholds (7–9) are our own defaults, since the brief lef
 
 1. **Google Cloud** (free): create a project, enable **YouTube Data API v3**, then create an **API key** under *APIs & Services → Credentials*. Restrict the key to the YouTube Data API. The default quota is 10,000 units/day; one check costs about 4 units.
 2. **Supabase** (free tier is fine): create a project.
-3. **Netlify** (free plan is fine): import this GitHub repo.
+3. **A host for the Next.js app**: Vercel (Hobby is free) or Netlify. See *Deploy* below.
 4. **Apify** (for TikTok, Instagram and X): create an account and copy your API token. It's pay-per-use: the scraper actors charge per result, so expect a fraction of a cent to a few cents per check (one post, the creator's recent posts, and up to 100 comments). Check the actors' current pricing on Apify.
 5. **Google OAuth** (for Connect YouTube, optional), in the same Google Cloud project as the API key:
    - Enable the **YouTube Analytics API**.
@@ -103,7 +103,7 @@ None of these use the `NEXT_PUBLIC_` prefix, so none are sent to the browser. Al
 Run the migrations in `supabase/migrations/`, in filename order, using **either**:
 
 - the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`, **or**
-- the Supabase dashboard: open the SQL editor, then paste and run each file in order (`20261210000000_init.sql`, `20261211000000_comment_quality.sql`, then `20261212000000_connected_analytics.sql`).
+- the Supabase dashboard: open the SQL editor, then paste and run each file in order (`20261210000000_init.sql`, `20261211000000_comment_quality.sql`, `20261212000000_connected_analytics.sql`, then `20261213000000_scheduler.sql`).
 
 Tables: `posts` (one row per link, with latest score and tracking schedule), `snapshots` (numbers at each fetch), `scores` (score history with every signal's reason) and `rate_limits` (hashed IP counters, plus the `hit_rate_limit()` function).
 
@@ -118,13 +118,30 @@ npm test                     # scoring, link parsing, tracking, YouTube adapter
 
 To see which posts are due: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/refresh`. To refresh one: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" -d '{"id":"<post id>","task":"stats"}' http://localhost:3000/api/cron/refresh` (`"task":"comments"` reads comments).
 
+### Re-check scheduler (any host)
+
+`20261213000000_scheduler.sql` adds a `pg_cron` job, `botcheck-refresh`, that runs at minute 17 of every hour. It sends one request per due post (up to 40) to `/api/cron/refresh` with `{"id": ..., "task": "all"}` through `pg_net`. Both are free on Supabase. Posts only come due on the tracking schedule, so running hourly just keeps the lag short. After deploying, store the site URL and your `CRON_SECRET` in Supabase Vault (SQL editor):
+
+```sql
+select vault.create_secret('https://<your-site>', 'botcheck_site_url');
+select vault.create_secret('<same value as CRON_SECRET>', 'botcheck_cron_secret');
+-- check: select public.dispatch_due_refreshes();  -- returns how many posts it sent
+```
+
+Until both secrets exist the job does nothing. To change one, use `vault.update_secret`.
+
+### Deploy on Vercel
+
+1. Import the repo in Vercel (framework: Next.js, no build settings needed) and add the env vars above.
+2. Deploy, then set the two Vault secrets above. Vercel Hobby only allows daily crons, which is why the scheduler lives in Supabase.
+
 ### Deploy on Netlify
 
 1. In Netlify, choose **Add new project → Import an existing project → GitHub**, pick this repo and branch `main`. Netlify detects Next.js and uses `netlify.toml` (build `npm run build`, publish `.next`). Its Next.js adapter is added automatically; don't pin it.
 2. Under **Project configuration → Environment variables**, add the variables above. Give the secrets the **Functions** scope (and **Builds**, which Next.js server code also needs), and mark keys as secret. Changing a variable needs a redeploy to take effect.
 3. Deploy. If you use Connect YouTube, add `https://<your-site>.netlify.app/api/connect/youtube/callback` to the OAuth client's redirect URIs.
 
-**How tracking runs on Netlify** (all free-plan features):
+**How tracking runs on Netlify** (all free-plan features). If you deploy on Netlify, the Supabase job is optional. Both can run, because a post that isn't due is skipped.
 
 - `netlify/functions/refresh-scheduled.mts` runs every 3 hours (`0 */3 * * *`, UTC). Scheduled functions may only run for 30 seconds, so it just starts the background function.
 - `netlify/functions/refresh-background.mts` is a background function, which may run for up to 15 minutes. It lists due posts from `/api/cron/refresh` and refreshes up to 200 of them, 4 at a time, calling the app once per step (stats, then comments). It stops starting new ones after 12 minutes. Leftovers stay due for the next run.

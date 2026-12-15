@@ -287,7 +287,13 @@ export async function dueIds(limit: number): Promise<string[]> {
  * One scheduled re-check. Stats and comments are separate steps so each fits in one
  * short serverless request (Netlify caps synchronous functions at 60 seconds).
  */
-export async function refreshOne(postId: string, task: "stats" | "comments"): Promise<"done" | "skipped"> {
+export async function refreshOne(postId: string, task: "stats" | "comments" | "all"): Promise<"done" | "skipped"> {
+  if (task === "all") {
+    // Used by the Supabase scheduler (pg_cron + pg_net), where each post gets its own request.
+    const result = await refreshOne(postId, "stats");
+    if (result === "done") await updateCommentQuality(postId);
+    return result;
+  }
   if (task === "comments") {
     await updateCommentQuality(postId);
     return "done";
